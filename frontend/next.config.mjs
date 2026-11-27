@@ -4,6 +4,12 @@ const destination = rawBackend.endsWith("/api/v1") ? `${rawBackend}/:path*` : `$
 
 const nextConfig = {
   reactStrictMode: true,
+  transpilePackages: [
+    "@shadergradient/react",
+    "three",
+    "@react-three/fiber",
+    "@react-three/drei",
+  ],
   async rewrites() {
     return [
       {

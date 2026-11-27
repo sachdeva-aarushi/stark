@@ -1,25 +1,57 @@
-@import url('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,200..900;1,7..72,200..900&family=JetBrains+Mono:wght@400;500;600&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --font-serif: 'Literata', Georgia, Cambria, 'Times New Roman', serif;
-  --font-sans: 'Georgia', 'Literata', Cambria, serif;
+  --color-white: #FFFFFF;
+  --color-paper: #F6F7F8;
+  --color-mist: #EEF1F3;
+  --color-ground: #DDE2E6;
+  --color-silver: #CBD2D7;
+  --color-steel: #9AA5AF;
+  --color-slate: #3A4352;
+  --color-slate-deep: #232A35;
+  --color-ink: #171C24;
+  --color-orange: #F26B2A;
+  --color-orange-deep: #D9531A;
+  --color-orange-light: #F8A26B;
+
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-manrope: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
-html {
-  scroll-behavior: smooth;
+/* Lenis smooth scrolling recommendations */
+html.lenis, html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
 }
 
 body {
-  font-family: var(--font-serif);
-  background-color: #FFFFFF;
-  color: #0A0F1D;
+  font-family: var(--font-sans);
+  background-color: var(--color-white);
+  color: var(--color-slate);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Headings typography */
+h1, h2, h3, h4, h5, h6, .font-serif {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
 }
 
 /* Subtle clean scrollbars */
@@ -28,19 +60,19 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #FAFAFA;
+  background: #F6F7F8;
 }
 ::-webkit-scrollbar-thumb {
-  background: #E5E7EB;
+  background: #DDE2E6;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #D1D5DB;
+  background: #CBD2D7;
 }
 
 /* Restrained selection styling */
 ::selection {
-  background: #0A0F1D;
+  background: #232A35;
   color: #FFFFFF;
 }
 
@@ -48,21 +80,21 @@ body {
 .bg-grid-architectural {
   background-size: 40px 40px;
   background-image: 
-    linear-gradient(to right, rgba(229, 231, 235, 0.45) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(229, 231, 235, 0.45) 1px, transparent 1px);
+    linear-gradient(to right, rgba(221, 226, 230, 0.45) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(221, 226, 230, 0.45) 1px, transparent 1px);
 }
 
 .bg-dot-pattern {
   background-size: 24px 24px;
-  background-image: radial-gradient(rgba(100, 116, 139, 0.2) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(154, 165, 175, 0.3) 1px, transparent 1px);
 }
 
 /* 3D Transform and Perspective Utilities */
-.perspective-1000 {
-  perspective: 1000px;
-}
 .perspective-1200 {
   perspective: 1200px;
+}
+.perspective-1600 {
+  perspective: 1600px;
 }
 .perspective-2000 {
   perspective: 2000px;

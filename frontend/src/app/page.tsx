@@ -1,44 +1,32 @@
-import { Navbar } from "@/components/marketing/Navbar";
-import { HeroSection } from "@/components/marketing/HeroSection";
-import { ProblemSection } from "@/components/marketing/ProblemSection";
-import { WhatItDoesSection } from "@/components/marketing/WhatItDoesSection";
-import { HowItWorksSection } from "@/components/marketing/HowItWorksSection";
-import { CapabilitiesSection } from "@/components/marketing/CapabilitiesSection";
-import { WhyStarkSection } from "@/components/marketing/WhyStarkSection";
-import { ClosingSection } from "@/components/marketing/ClosingSection";
-import { Footer } from "@/components/marketing/Footer";
+import { Navbar } from "@/components/home/Navbar";
+import { HeroSection } from "@/components/home/HeroSection";
+import { ProblemSection } from "@/components/home/ProblemSection";
+import { PlatformSection } from "@/components/home/PlatformSection";
+import { ProcessSection } from "@/components/home/ProcessSection";
+import { StudioSection } from "@/components/home/StudioSection";
+import { WhyStarkSection } from "@/components/home/WhyStarkSection";
+import { OpenDesignSection } from "@/components/home/OpenDesignSection";
+import { CloseSection } from "@/components/home/CloseSection";
+import { Footer } from "@/components/home/Footer";
+import { SmoothScrollProvider } from "@/components/home/providers/SmoothScrollProvider";
 
 export default function MarketingHomePage() {
   return (
-    <div className="min-h-screen bg-white text-zinc-950 font-serif selection:bg-zinc-950 selection:text-white">
-      {/* Sticky Intelligently Transitioning Navigation */}
-      <Navbar />
-
-      <main>
-        {/* SECTION 01 — HERO */}
-        <HeroSection />
-
-        {/* SECTION 02 — THE PROBLEM */}
-        <ProblemSection />
-
-        {/* SECTION 03 — WHAT STARK DOES */}
-        <WhatItDoesSection />
-
-        {/* SECTION 04 — HOW STARK WORKS */}
-        <HowItWorksSection />
-
-        {/* SECTION 05 — PLATFORM CAPABILITIES */}
-        <CapabilitiesSection />
-
-        {/* SECTION 06 — WHY STARK */}
-        <WhyStarkSection />
-
-        {/* SECTION 07 — THE CLOSING STATEMENT */}
-        <ClosingSection />
-      </main>
-
-      {/* SECTION 08 — FOOTER */}
-      <Footer />
-    </div>
+    <SmoothScrollProvider>
+      <div className="min-h-screen bg-white text-slate antialiased selection:bg-slate-deep selection:text-white">
+        <Navbar />
+        <main>
+          <HeroSection />
+          <ProblemSection />
+          <PlatformSection />
+          <ProcessSection />
+          <StudioSection />
+          <WhyStarkSection />
+          <OpenDesignSection />
+          <CloseSection />
+        </main>
+        <Footer />
+      </div>
+    </SmoothScrollProvider>
   );
 }

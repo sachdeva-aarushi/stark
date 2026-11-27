@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "STARK — AI Workflow Orchestration Platform",
-  description: "Enterprise-grade multi-agent AI workflow orchestration platform.",
+  description: "Enterprise platform coordinating AI agents, knowledge, tools, and human oversight in one workflow.",
   icons: {
     icon: [
       { url: "/favicon.ico" },
@@ -23,7 +23,19 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="bg-white text-zinc-900 font-serif antialiased selection:bg-zinc-900 selection:text-white">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="bg-white text-slate antialiased selection:bg-slate-deep selection:text-white font-sans">
         {children}
       </body>
     </html>
