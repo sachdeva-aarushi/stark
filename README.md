@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Frontend-React-397A8A?style=flat-square&logo=react&logoColor=white" alt="React">
 </p>
 
-<p><a href="#overview">Overview</a> · <a href="#system-design">Architecture</a> · <a href="#technical-implementation">Implementation</a> · <a href="#engineering-and-release-discipline">Engineering</a></p>
+<p><a href="#overview">Overview</a> · <a href="#product-screenshots">Screenshots</a> · <a href="#system-design">Architecture</a> · <a href="#technical-implementation">Implementation</a> · <a href="#engineering-and-release-discipline">Engineering</a></p>
 
 </div>
 
@@ -55,7 +55,13 @@ what result was produced.
 -   **Persist:** store application data, document metadata, embeddings,
     and workflow records in a PostgreSQL-backed architecture.
 
+<p align="center">
+  <img src="assets/image.png" alt="STARK Platform Overview" width="100%">
+</p>
+
 ## Table of contents
+
+-   [Product Screenshots](#product-screenshots)
 
 -   [Problem](#problem)
 -   [Solution: STARK](#solution-stark)
@@ -90,6 +96,35 @@ what result was produced.
 -   [Engineering roadmap](#engineering-roadmap)
 -   [Research and references](#research-and-references)
 -   [Acknowledgements and licensing](#acknowledgements-and-licensing)
+
+## Product Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/image%20copy.png" alt="Overview Dashboard" width="100%">
+      <br>
+      <sub><b>Overview Dashboard</b> — Execution metrics, workspace status, and recent run activity.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/image%20copy%202.png" alt="Knowledge Base and RAG Corpus" width="100%">
+      <br>
+      <sub><b>Knowledge Base &amp; RAG Corpus</b> — Document ingestion and 768-dim pgvector indexing.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/image%20copy%203.png" alt="Agent Registry" width="100%">
+      <br>
+      <sub><b>Agent Registry</b> — Configure specialized agents, knowledge access, and permitted tools.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/image%20copy%204.png" alt="Workflow Studio" width="100%">
+      <br>
+      <sub><b>Workflow Studio</b> — Compose sequential multi-agent pipelines with human approval gates.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Problem
 
@@ -861,6 +896,7 @@ stark/
 │   ├── test/
 │   └── package.json
 ├── docs/
+├── tests/
 ├── docker-compose.yml
 ├── .env.example
 └── README.md
@@ -1292,9 +1328,7 @@ accordance with the licence and notices included in that repository.
 Review the upstream `LICENSE` and preserve required copyright and
 attribution notices before distributing modified versions.
 
-New STARK-specific code should have its licensing terms stated
-explicitly by the maintainers. Do not imply that inherited components
-were originally authored by the STARK team.
+New STARK-specific code is licensed under the [MIT License](LICENSE). Copyright (c) 2026 Aarushi Sachdeva. Do not imply that inherited components were originally authored by the STARK team.
 
 ---
 

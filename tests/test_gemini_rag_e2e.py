@@ -4,6 +4,9 @@ import asyncio
 import os
 import sys
 import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import pytest
 from sqlalchemy import select, text
 

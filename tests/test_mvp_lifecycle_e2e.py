@@ -20,6 +20,8 @@ import os
 import sys
 import uuid
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 # Configure environment before imports
 os.environ["DATABASE_URL"] = (
     "postgresql+asyncpg://postgres:admin%40123321hehe@db.eliextckdrxvhesflorz.supabase.co:5432/postgres"

@@ -2,7 +2,12 @@
 
 import asyncio
 import io
+import os
+import sys
 import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import httpx
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine
