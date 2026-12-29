@@ -19,6 +19,8 @@ import sys
 import time
 import uuid
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 # Set selector event loop on Windows for asyncpg/psycopg compatibility
 if sys.platform == "win32":
     try:
