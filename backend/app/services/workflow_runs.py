@@ -32,12 +32,16 @@ async def create_workflow_run(
     request_id: Union[str, uuid.UUID],
     user_query: str,
     metadata: Optional[Dict[str, Any]] = None,
+    workspace_id: Optional[uuid.UUID] = None,
+    user_id: Optional[uuid.UUID] = None,
 ) -> WorkflowRun:
     """Create a new workflow run record with PENDING status."""
     req_uuid = _to_uuid(request_id)
     run = WorkflowRun(
         id=uuid.uuid4(),
         request_id=req_uuid,
+        workspace_id=workspace_id,
+        user_id=user_id,
         user_query=user_query,
         status="PENDING",
         metadata_json=metadata or {},
@@ -307,6 +311,8 @@ async def list_workflow_runs(
     page_size: int = 20,
     status: Optional[str] = None,
     search: Optional[str] = None,
+    workspace_ids: Optional[List[uuid.UUID]] = None,
+    user_id: Optional[uuid.UUID] = None,
 ) -> Tuple[List[WorkflowRun], int]:
     """Return paginated list of workflow runs and total count with optional filtering."""
     safe_page = max(1, page)
@@ -314,6 +320,17 @@ async def list_workflow_runs(
     offset = (safe_page - 1) * safe_limit
 
     filters = []
+    if workspace_ids is not None or user_id is not None:
+        tenant_clauses = []
+        if workspace_ids:
+            tenant_clauses.append(WorkflowRun.workspace_id.in_(workspace_ids))
+        if user_id is not None:
+            tenant_clauses.append(
+                and_(WorkflowRun.workspace_id.is_(None), WorkflowRun.user_id == user_id)
+            )
+        if not tenant_clauses:
+            return [], 0
+        filters.append(or_(*tenant_clauses))
     if status and status.strip():
         norm_status = status.strip().upper()
         if norm_status != "ALL":
@@ -358,8 +375,12 @@ async def list_workflow_runs(
     return items, total
 
 
-async def get_workflow_stats(session: AsyncSession) -> Dict[str, Any]:
-    """Calculate aggregated workflow metrics across all persisted runs."""
+async def get_workflow_stats(
+    session: AsyncSession,
+    workspace_ids: Optional[List[uuid.UUID]] = None,
+    user_id: Optional[uuid.UUID] = None,
+) -> Dict[str, Any]:
+    """Calculate aggregated workflow metrics across persisted runs scoped to user/workspaces."""
     stmt = select(
         func.count(WorkflowRun.id).label("total_runs"),
         func.count(case((WorkflowRun.status.in_(["RUNNING", "PENDING"]), 1))).label("active_runs"),
@@ -371,6 +392,25 @@ async def get_workflow_stats(session: AsyncSession) -> Dict[str, Any]:
         ).label("rejected_runs"),
         func.avg(case((WorkflowRun.status == "COMPLETED", WorkflowRun.duration_ms))).label("avg_duration_ms"),
     )
+    if workspace_ids is not None or user_id is not None:
+        tenant_clauses = []
+        if workspace_ids:
+            tenant_clauses.append(WorkflowRun.workspace_id.in_(workspace_ids))
+        if user_id is not None:
+            tenant_clauses.append(
+                and_(WorkflowRun.workspace_id.is_(None), WorkflowRun.user_id == user_id)
+            )
+        if not tenant_clauses:
+            return {
+                "total_runs": 0,
+                "active_runs": 0,
+                "awaiting_approval": 0,
+                "completed_runs": 0,
+                "failed_runs": 0,
+                "rejected_runs": 0,
+                "avg_duration_ms": None,
+            }
+        stmt = stmt.where(or_(*tenant_clauses))
     res = await session.execute(stmt)
     row = res.one()
     avg_dur = float(row.avg_duration_ms) if row.avg_duration_ms is not None else None
@@ -492,13 +532,34 @@ async def get_pending_approvals(
     session: AsyncSession,
     page: int = 1,
     page_size: int = 20,
+    workspace_ids: Optional[List[uuid.UUID]] = None,
+    user_id: Optional[uuid.UUID] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Retrieve all workflow runs currently awaiting human approval."""
     safe_page = max(1, page)
     safe_limit = max(1, min(100, page_size))
     offset = (safe_page - 1) * safe_limit
 
-    count_stmt = select(func.count(WorkflowApproval.id)).where(WorkflowApproval.status == "PENDING")
+    tenant_filter = None
+    if workspace_ids is not None or user_id is not None:
+        tenant_clauses = []
+        if workspace_ids:
+            tenant_clauses.append(WorkflowRun.workspace_id.in_(workspace_ids))
+        if user_id is not None:
+            tenant_clauses.append(
+                and_(WorkflowRun.workspace_id.is_(None), WorkflowRun.user_id == user_id)
+            )
+        if not tenant_clauses:
+            return [], 0
+        tenant_filter = or_(*tenant_clauses)
+
+    count_stmt = (
+        select(func.count(WorkflowApproval.id))
+        .join(WorkflowRun, WorkflowApproval.workflow_run_id == WorkflowRun.id)
+        .where(WorkflowApproval.status == "PENDING")
+    )
+    if tenant_filter is not None:
+        count_stmt = count_stmt.where(tenant_filter)
     total_result = await session.execute(count_stmt)
     total = total_result.scalar_one()
 
@@ -510,6 +571,8 @@ async def get_pending_approvals(
         .offset(offset)
         .limit(safe_limit)
     )
+    if tenant_filter is not None:
+        stmt = stmt.where(tenant_filter)
     result = await session.execute(stmt)
     rows = result.all()
 

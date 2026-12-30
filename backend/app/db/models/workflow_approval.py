@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Optional
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,12 +19,12 @@ class WorkflowApproval(Base):
     __tablename__ = "workflow_approvals"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        PG_UUID(as_uuid=True).with_variant(Uuid(as_uuid=True), "sqlite"),
         primary_key=True,
         default=uuid.uuid4,
     )
     workflow_run_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        PG_UUID(as_uuid=True).with_variant(Uuid(as_uuid=True), "sqlite"),
         ForeignKey("workflow_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,

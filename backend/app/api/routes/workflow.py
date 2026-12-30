@@ -7,6 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import get_settings
 from backend.app.core.logging import format_log_msg, get_logger
+from backend.app.core.security import (
+    AuthenticatedUser,
+    ensure_user_profile_and_workspace,
+    get_current_user,
+    get_user_workspace_ids,
+    resolve_workspace_for_user,
+)
 from backend.app.db.session import get_db
 from backend.app.graph.workflow import resume_workflow, run_workflow
 from backend.app.models.schemas import (
@@ -98,6 +105,26 @@ def _build_run_detail_response(run) -> WorkflowRunDetailResponse:
     )
 
 
+async def _verify_run_access(
+    session: AsyncSession,
+    run,
+    current_user: AuthenticatedUser,
+) -> None:
+    """Enforce that the authenticated user owns or is a member of the run's workspace."""
+    if run.workspace_id is not None:
+        ws_ids = await get_user_workspace_ids(session, current_user)
+        if run.workspace_id not in ws_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this workflow run.",
+            )
+    elif run.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this workflow run.",
+        )
+
+
 @router.post(
     "",
     response_model=WorkflowAPIResponse,
@@ -105,13 +132,27 @@ def _build_run_detail_response(run) -> WorkflowRunDetailResponse:
     summary="Execute multi-agent workflow",
     description="Submits a query through the Planner -> Document Retrieval -> Data Analysis -> Researcher -> Responder -> Validation -> Human Approval workflow, persisting run records in PostgreSQL.",
 )
-async def create_workflow_run_endpoint(payload: WorkflowRequest) -> WorkflowAPIResponse:
+async def create_workflow_run_endpoint(
+    payload: WorkflowRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> WorkflowAPIResponse:
     """Submit a query to the multi-agent workflow pipeline with durable persistence."""
     request_id = str(uuid.uuid4())
+    if payload.workspace_id:
+        ws = await resolve_workspace_for_user(session, payload.workspace_id, current_user)
+    else:
+        ws = await ensure_user_profile_and_workspace(session, current_user)
+
     logger.info(format_log_msg(f"Initiating workflow execution via API: '{payload.query[:60]}...'", request_id))
 
     try:
-        final_state = await run_workflow(query=payload.query, request_id=request_id)
+        final_state = await run_workflow(
+            query=payload.query,
+            request_id=request_id,
+            workspace_id=ws.id,
+            user_id=current_user.id,
+        )
         final_answer = final_state.get("final_answer")
         errors = final_state.get("errors", [])
         run_id = final_state.get("run_id")
@@ -166,10 +207,12 @@ async def create_workflow_run_endpoint(payload: WorkflowRequest) -> WorkflowAPIR
     description="Returns high-level statistics across all workflow runs: total, active, awaiting approval, completed, failed, rejected, and average execution duration.",
 )
 async def get_workflow_stats_endpoint(
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowStatsResponse:
-    """Retrieve aggregated execution statistics for the monitoring dashboard."""
-    stats_data = await get_workflow_stats(session)
+    """Retrieve aggregated execution statistics for the authenticated user's workspaces."""
+    ws_ids = await get_user_workspace_ids(session, current_user)
+    stats_data = await get_workflow_stats(session, workspace_ids=ws_ids, user_id=current_user.id)
     return WorkflowStatsResponse(**stats_data)
 
 
@@ -185,11 +228,19 @@ async def list_runs_endpoint(
     page_size: int = Query(default=20, ge=1, le=100, description="Items per page"),
     status_filter: Optional[str] = Query(default=None, alias="status", description="Filter by status (e.g. COMPLETED, FAILED, WAITING_FOR_APPROVAL, ACTIVE, REJECTED)"),
     search: Optional[str] = Query(default=None, description="Search query string matching query text or run ID"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowRunListResponse:
-    """Retrieve paginated workflow runs with optional status and search filtering."""
+    """Retrieve paginated workflow runs scoped to the authenticated user's workspaces."""
+    ws_ids = await get_user_workspace_ids(session, current_user)
     items, total = await list_workflow_runs(
-        session, page=page, page_size=page_size, status=status_filter, search=search
+        session,
+        page=page,
+        page_size=page_size,
+        status=status_filter,
+        search=search,
+        workspace_ids=ws_ids,
+        user_id=current_user.id,
     )
 
     summaries = []
@@ -235,6 +286,7 @@ async def list_runs_endpoint(
 )
 async def get_run_detail_endpoint(
     run_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowRunDetailResponse:
     """Retrieve detailed workflow execution run including all agent steps and approval history."""
@@ -244,6 +296,7 @@ async def get_run_detail_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workflow run '{run_id}' not found.",
         )
+    await _verify_run_access(session, run, current_user)
 
     return _build_run_detail_response(run)
 
@@ -257,6 +310,7 @@ async def get_run_detail_endpoint(
 )
 async def get_run_approval_endpoint(
     run_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowApprovalDetailResponse:
     """Retrieve human approval status, review assets, and decision history for a run."""
@@ -266,6 +320,7 @@ async def get_run_approval_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workflow run '{run_id}' not found.",
         )
+    await _verify_run_access(session, run, current_user)
 
     approvals = [_format_approval_record(a) for a in (run.approvals or [])]
     current_approval = next((a for a in approvals if a.status == "PENDING"), None)
@@ -307,6 +362,7 @@ async def get_run_approval_endpoint(
 async def submit_approval_decision_endpoint(
     run_id: str,
     payload: ApprovalDecisionRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowRunDetailResponse:
     """Process human decision and resume durable workflow execution."""
@@ -323,6 +379,7 @@ async def submit_approval_decision_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workflow run '{run_id}' not found.",
         )
+    await _verify_run_access(session, run, current_user)
 
     if run.status != "WAITING_FOR_APPROVAL":
         raise HTTPException(
@@ -330,12 +387,15 @@ async def submit_approval_decision_endpoint(
             detail=f"Workflow run '{run_id}' is not awaiting approval (current status: '{run.status}').",
         )
 
+    # Always derive reviewer identity from verified JWT, never trust client-supplied decided_by
+    verified_reviewer = current_user.email or str(current_user.id)
+
     try:
         await resume_workflow(
             run_id=run_id,
             decision=decision_clean,
             feedback=payload.feedback,
-            decided_by=payload.decided_by or "human_reviewer",
+            decided_by=verified_reviewer,
         )
     except KeyError:
         raise HTTPException(

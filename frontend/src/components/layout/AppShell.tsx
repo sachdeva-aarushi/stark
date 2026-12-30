@@ -93,7 +93,21 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { user, signOut } = useAuth(true);
+  const { user, isLoading, signOut } = useAuth(true);
+
+  if (isLoading || !user) {
+    return (
+      <div className="min-h-screen w-full bg-[#FAF9F6] flex flex-col items-center justify-center text-[#252321] font-sans">
+        <div className="flex items-center gap-3 mb-3">
+          <StarkLogo size={28} className="w-7 h-7 animate-pulse" />
+          <span className="text-lg font-semibold tracking-widest">STARK</span>
+        </div>
+        <p className="text-xs text-[#77736F] tracking-wide">
+          Verifying authenticated session...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-full bg-white font-serif antialiased text-zinc-900 overflow-hidden">

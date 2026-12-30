@@ -13,6 +13,7 @@
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.18.0",
     "@shadergradient/react": "^2.4.20",
+    "@supabase/supabase-js": "^2.121.0",
     "@types/three": "^0.169.0",
     "clsx": "^2.1.1",
     "framer-motion": "^14.14.0",

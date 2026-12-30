@@ -1,5 +1,6 @@
 """Document management API routes for uploading, listing, viewing, searching, and deleting documents."""
 
+from pathlib import PurePosixPath
 import uuid
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -8,6 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import get_settings
 from backend.app.core.logging import get_logger
+from backend.app.core.security import (
+    AuthenticatedUser,
+    ensure_user_profile_and_workspace,
+    get_current_user,
+    get_user_workspace_ids,
+    resolve_workspace_for_user,
+)
 from backend.app.db.session import get_db
 from backend.app.documents.schemas import (
     DocumentDetailResponse,
@@ -44,10 +52,12 @@ class DocumentSearchRequest(BaseModel):
 async def upload_document(
     file: UploadFile = File(...),
     workspace_id: Optional[str] = Form(None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> DocumentUploadResponse:
     """Upload and process a document file into the vector knowledge base."""
-    filename = file.filename or "uploaded_document"
+    raw_name = file.filename or "uploaded_document"
+    filename = PurePosixPath(raw_name.replace("\\", "/")).name or "uploaded_document"
     settings = get_settings()
 
     # 1. Validate file extension
@@ -81,13 +91,28 @@ async def upload_document(
             detail=f"File exceeds maximum allowed size of {settings.MAX_DOCUMENT_SIZE_MB}MB.",
         )
 
-    # Resolve workspace UUID
-    ws_uuid = None
-    if workspace_id:
+    # 4. Validate content signature
+    if ext == ".pdf" and not content.lstrip().startswith(b"%PDF-"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid PDF file signature.",
+        )
+    if ext in (".txt", ".md", ".markdown"):
         try:
-            ws_uuid = uuid.UUID(workspace_id)
-        except ValueError:
-            pass
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Text/Markdown file must be valid UTF-8.",
+            )
+
+    # 5. Resolve & authorize workspace UUID
+    if workspace_id:
+        ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+        ws_uuid = ws.id
+    else:
+        ws = await ensure_user_profile_and_workspace(session, current_user)
+        ws_uuid = ws.id
 
     # 4. Ingest document via DocumentService
     try:
@@ -132,15 +157,16 @@ async def list_documents(
     workspace_id: Optional[str] = Query(default=None, description="Filter documents by workspace UUID"),
     page: int = Query(default=1, ge=1, description="Page number"),
     page_size: int = Query(default=20, ge=1, le=100, description="Items per page"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> DocumentListResponse:
-    """Retrieve paginated list of documents."""
-    ws_uuid = None
+    """Retrieve paginated list of documents authorised for the user."""
     if workspace_id:
-        try:
-            ws_uuid = uuid.UUID(workspace_id)
-        except ValueError:
-            pass
+        ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+        ws_uuid = ws.id
+    else:
+        ws = await ensure_user_profile_and_workspace(session, current_user)
+        ws_uuid = ws.id
 
     items, total = await DocumentService.list_documents(
         db=session,
@@ -185,21 +211,25 @@ async def list_documents(
 )
 async def search_documents_endpoint(
     request: DocumentSearchRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> RetrievalResult:
     """Execute semantic query retrieval against the pgvector indexed knowledge base."""
-    ws_uuid = None
     if request.workspace_id:
-        try:
-            ws_uuid = uuid.UUID(request.workspace_id)
-        except ValueError:
-            pass
+        ws = await resolve_workspace_for_user(session, request.workspace_id, current_user)
+        return await RetrievalService.retrieve_pgvector(
+            db=session,
+            query=request.query,
+            top_k=request.top_k,
+            workspace_id=ws.id,
+        )
 
+    ws_ids = await get_user_workspace_ids(session, current_user)
     return await RetrievalService.retrieve_pgvector(
         db=session,
         query=request.query,
         top_k=request.top_k,
-        workspace_id=ws_uuid,
+        workspace_ids=ws_ids,
     )
 
 
@@ -212,6 +242,7 @@ async def search_documents_endpoint(
 )
 async def get_document(
     document_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> DocumentDetailResponse:
     """Retrieve full document details by ID."""
@@ -228,6 +259,13 @@ async def get_document(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Document '{document_id}' not found.",
+        )
+
+    ws_ids = await get_user_workspace_ids(session, current_user)
+    if doc.workspace_id is None or doc.workspace_id not in ws_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this document.",
         )
 
     return DocumentDetailResponse(
@@ -257,6 +295,7 @@ async def get_document(
 )
 async def delete_document(
     document_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """Delete a document, purge vectors from pgvector and FAISS, and delete from Supabase Storage."""
@@ -266,6 +305,20 @@ async def delete_document(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid document UUID format: '{document_id}'",
+        )
+
+    doc = await DocumentService.get_document(db=session, document_id=doc_uuid)
+    if not doc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' not found.",
+        )
+
+    ws_ids = await get_user_workspace_ids(session, current_user)
+    if doc.workspace_id is None or doc.workspace_id not in ws_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to delete this document.",
         )
 
     deleted = await DocumentService.delete_document(db=session, document_id=doc_uuid)

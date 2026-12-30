@@ -27,6 +27,7 @@ class RetrievalService:
         query: str,
         top_k: Optional[int] = None,
         workspace_id: Optional[uuid.UUID] = None,
+        workspace_ids: Optional[List[uuid.UUID]] = None,
     ) -> RetrievalResult:
         """Search PostgreSQL pgvector for chunks semantically matching the query.
 
@@ -67,6 +68,10 @@ class RetrievalService:
 
         if workspace_id:
             stmt = stmt.where(Document.workspace_id == workspace_id)
+        elif workspace_ids is not None:
+            if not workspace_ids:
+                return RetrievalResult(query=clean_query, results=[])
+            stmt = stmt.where(Document.workspace_id.in_(workspace_ids))
 
         stmt = stmt.order_by("distance").limit(k)
         res = await db.execute(stmt)
@@ -95,8 +100,8 @@ class RetrievalService:
                 )
             )
 
-        # If pgvector returned 0 chunks (e.g. index newly mounted), check FAISS fallback
-        if not retrieved_chunks:
+        # Only fall back to in-memory FAISS when no workspace tenant isolation filter is active
+        if not retrieved_chunks and workspace_id is None and workspace_ids is None:
             logger.info("pgvector returned 0 results; falling back to in-memory FAISS store.")
             faiss_res = cls.retrieve(clean_query, top_k=k)
             if faiss_res.results:

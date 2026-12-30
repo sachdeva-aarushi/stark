@@ -10,6 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.core.logging import get_logger
+from backend.app.core.security import (
+    AuthenticatedUser,
+    ensure_user_profile_and_workspace,
+    get_current_user,
+    get_user_workspace_ids,
+    resolve_workspace_for_user,
+)
 from backend.app.db.models.agent_definition import AgentDefinition
 from backend.app.db.models.workflow_definition import WorkflowDefinition
 from backend.app.db.models.workspace import Workspace
@@ -119,13 +126,24 @@ class WorkflowDefinitionListResponse(BaseModel):
     description="Returns all workspaces with agent and workflow counts.",
 )
 async def list_workspaces_endpoint(
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkspaceListResponse:
-    """Retrieve all available workspaces."""
-    stmt = select(Workspace).options(
-        selectinload(Workspace.agents),
-        selectinload(Workspace.workflows),
-    ).order_by(Workspace.created_at.asc())
+    """Retrieve all workspaces the authenticated user is authorised to access."""
+    await ensure_user_profile_and_workspace(session, current_user)
+    ws_ids = await get_user_workspace_ids(session, current_user)
+    if not ws_ids:
+        return WorkspaceListResponse(items=[], total=0)
+
+    stmt = (
+        select(Workspace)
+        .where(Workspace.id.in_(ws_ids))
+        .options(
+            selectinload(Workspace.agents),
+            selectinload(Workspace.workflows),
+        )
+        .order_by(Workspace.created_at.asc())
+    )
 
     res = await session.execute(stmt)
     records = list(res.scalars().all())
@@ -155,34 +173,21 @@ async def list_workspaces_endpoint(
     description="Returns the active STARK demo workspace.",
 )
 async def get_current_workspace_endpoint(
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkspaceDetailResponse:
-    """Retrieve the primary demo workspace."""
+    """Retrieve or provision the authenticated user's active workspace."""
+    workspace = await ensure_user_profile_and_workspace(session, current_user)
     stmt = (
         select(Workspace)
-        .where(Workspace.slug == "stark-demo")
+        .where(Workspace.id == workspace.id)
         .options(
             selectinload(Workspace.agents),
             selectinload(Workspace.workflows),
         )
     )
     res = await session.execute(stmt)
-    workspace = res.scalar_one_or_none()
-
-    if not workspace:
-        # Fallback to the first available workspace
-        fallback_stmt = select(Workspace).options(
-            selectinload(Workspace.agents),
-            selectinload(Workspace.workflows),
-        ).limit(1)
-        fallback_res = await session.execute(fallback_stmt)
-        workspace = fallback_res.scalar_one_or_none()
-
-    if not workspace:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No workspace found. Please run the seed script to create the demo workspace.",
-        )
+    workspace = res.scalar_one()
 
     return WorkspaceDetailResponse(
         id=str(workspace.id),
@@ -204,27 +209,21 @@ async def get_current_workspace_endpoint(
 )
 async def get_workspace_endpoint(
     workspace_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkspaceDetailResponse:
-    """Retrieve a single workspace by UUID or slug."""
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-        stmt = select(Workspace).where(Workspace.id == ws_uuid)
-    except ValueError:
-        stmt = select(Workspace).where(Workspace.slug == workspace_id)
-
-    stmt = stmt.options(
-        selectinload(Workspace.agents),
-        selectinload(Workspace.workflows),
+    """Retrieve a single workspace by UUID or slug for an authorised member."""
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    stmt = (
+        select(Workspace)
+        .where(Workspace.id == ws.id)
+        .options(
+            selectinload(Workspace.agents),
+            selectinload(Workspace.workflows),
+        )
     )
     res = await session.execute(stmt)
-    workspace = res.scalar_one_or_none()
-
-    if not workspace:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Workspace '{workspace_id}' not found.",
-        )
+    workspace = res.scalar_one()
 
     return WorkspaceDetailResponse(
         id=str(workspace.id),
@@ -250,17 +249,12 @@ async def get_workspace_endpoint(
 )
 async def list_agents_for_workspace_endpoint(
     workspace_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentDefinitionListResponse:
     """List all agents configured within a workspace."""
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-    except ValueError:
-        # Resolve slug
-        ws_res = await session.execute(select(Workspace.id).where(Workspace.slug == workspace_id))
-        ws_uuid = ws_res.scalar_one_or_none()
-        if not ws_uuid:
-            raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found.")
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    ws_uuid = ws.id
 
     stmt = select(AgentDefinition).where(AgentDefinition.workspace_id == ws_uuid).order_by(AgentDefinition.created_at.asc())
     res = await session.execute(stmt)
@@ -294,16 +288,12 @@ async def list_agents_for_workspace_endpoint(
 async def create_agent_endpoint(
     workspace_id: str,
     payload: AgentDefinitionCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentDefinitionResponse:
     """Create a new agent definition."""
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-    except ValueError:
-        ws_res = await session.execute(select(Workspace.id).where(Workspace.slug == workspace_id))
-        ws_uuid = ws_res.scalar_one_or_none()
-        if not ws_uuid:
-            raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found.")
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    ws_uuid = ws.id
 
     agent = AgentDefinition(
         id=uuid.uuid4(),
@@ -358,16 +348,18 @@ def _agent_to_response(a: AgentDefinition) -> AgentDefinitionResponse:
 async def get_agent_endpoint(
     workspace_id: str,
     agent_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentDefinitionResponse:
     """Retrieve a single agent definition by ID."""
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         agent_uuid = uuid.UUID(agent_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid agent ID format.")
 
     agent = await session.get(AgentDefinition, agent_uuid)
-    if not agent:
+    if not agent or agent.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found.")
 
     return _agent_to_response(agent)
@@ -394,16 +386,18 @@ async def update_agent_endpoint(
     workspace_id: str,
     agent_id: str,
     payload: AgentDefinitionUpdate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> AgentDefinitionResponse:
     """Update an existing agent definition."""
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         agent_uuid = uuid.UUID(agent_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid agent ID format.")
 
     agent = await session.get(AgentDefinition, agent_uuid)
-    if not agent:
+    if not agent or agent.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found.")
 
     update_data = payload.model_dump(exclude_unset=True, by_alias=False)
@@ -424,16 +418,18 @@ async def update_agent_endpoint(
 async def delete_agent_endpoint(
     workspace_id: str,
     agent_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """Delete an agent definition by ID."""
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         agent_uuid = uuid.UUID(agent_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid agent ID format.")
 
     agent = await session.get(AgentDefinition, agent_uuid)
-    if not agent:
+    if not agent or agent.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found.")
 
     await session.delete(agent)
@@ -453,16 +449,12 @@ async def delete_agent_endpoint(
 )
 async def list_workflows_for_workspace_endpoint(
     workspace_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowDefinitionListResponse:
     """List all workflows defined within a workspace."""
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-    except ValueError:
-        ws_res = await session.execute(select(Workspace.id).where(Workspace.slug == workspace_id))
-        ws_uuid = ws_res.scalar_one_or_none()
-        if not ws_uuid:
-            raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found.")
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    ws_uuid = ws.id
 
     stmt = select(WorkflowDefinition).where(WorkflowDefinition.workspace_id == ws_uuid).order_by(WorkflowDefinition.created_at.asc())
     res = await session.execute(stmt)
@@ -495,18 +487,14 @@ async def list_workflows_for_workspace_endpoint(
 async def create_workflow_endpoint(
     workspace_id: str,
     payload: WorkflowDefinitionCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowDefinitionResponse:
     """Create a new workflow definition with agent_sequence validation."""
     from backend.app.graph.workflow import AVAILABLE_AGENT_NODES
 
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-    except ValueError:
-        ws_res = await session.execute(select(Workspace.id).where(Workspace.slug == workspace_id))
-        ws_uuid = ws_res.scalar_one_or_none()
-        if not ws_uuid:
-            raise HTTPException(status_code=404, detail=f"Workspace '{workspace_id}' not found.")
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    ws_uuid = ws.id
 
     # Validate agent_sequence
     if not payload.agent_sequence or len(payload.agent_sequence) == 0:
@@ -574,16 +562,18 @@ def _workflow_to_response(w: WorkflowDefinition) -> WorkflowDefinitionResponse:
 async def get_workflow_endpoint(
     workspace_id: str,
     workflow_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowDefinitionResponse:
     """Retrieve a single workflow definition by ID."""
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         wf_uuid = uuid.UUID(workflow_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid workflow ID format.")
 
     wf = await session.get(WorkflowDefinition, wf_uuid)
-    if not wf:
+    if not wf or wf.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Workflow '{workflow_id}' not found.")
 
     return _workflow_to_response(wf)
@@ -607,18 +597,20 @@ async def update_workflow_endpoint(
     workspace_id: str,
     workflow_id: str,
     payload: WorkflowDefinitionUpdate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowDefinitionResponse:
     """Update an existing workflow definition with agent_sequence validation."""
     from backend.app.graph.workflow import AVAILABLE_AGENT_NODES
 
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         wf_uuid = uuid.UUID(workflow_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid workflow ID format.")
 
     wf = await session.get(WorkflowDefinition, wf_uuid)
-    if not wf:
+    if not wf or wf.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Workflow '{workflow_id}' not found.")
 
     # Validate agent_sequence if provided
@@ -655,16 +647,18 @@ async def update_workflow_endpoint(
 async def delete_workflow_endpoint(
     workspace_id: str,
     workflow_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """Delete a workflow definition by ID."""
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         wf_uuid = uuid.UUID(workflow_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid workflow ID format.")
 
     wf = await session.get(WorkflowDefinition, wf_uuid)
-    if not wf:
+    if not wf or wf.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Workflow '{workflow_id}' not found.")
 
     await session.delete(wf)
@@ -697,6 +691,7 @@ async def execute_workflow_endpoint(
     workspace_id: str,
     workflow_id: str,
     payload: WorkflowExecuteRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> WorkflowExecuteResponse:
     """Execute a saved workflow definition through the LangGraph custom pipeline engine.
@@ -706,13 +701,14 @@ async def execute_workflow_endpoint(
     """
     from backend.app.graph.workflow import run_custom_workflow
 
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
     try:
         wf_uuid = uuid.UUID(workflow_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid workflow ID format.")
 
     wf = await session.get(WorkflowDefinition, wf_uuid)
-    if not wf:
+    if not wf or wf.workspace_id != ws.id:
         raise HTTPException(status_code=404, detail=f"Workflow '{workflow_id}' not found.")
 
     if not wf.agent_sequence or len(wf.agent_sequence) == 0:
@@ -728,6 +724,8 @@ async def execute_workflow_endpoint(
             approval_required=wf.approval_required,
             workflow_id=str(wf.id),
             workflow_name=wf.name,
+            workspace_id=ws.id,
+            user_id=current_user.id,
         )
 
         final_answer = final_state.get("final_answer") or {}
@@ -776,15 +774,13 @@ async def list_workspace_documents(
     workspace_id: str,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """Retrieve documents associated with a workspace."""
     from backend.app.documents.service import DocumentService
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-    except ValueError:
-        ws_res = await session.execute(select(Workspace.id).where(Workspace.slug == workspace_id))
-        ws_uuid = ws_res.scalar_one_or_none()
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    ws_uuid = ws.id
 
     items, total = await DocumentService.list_documents(
         db=session,
@@ -823,12 +819,11 @@ async def list_workspace_documents(
 async def upload_workspace_document(
     workspace_id: str,
     file: Any = None,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """Upload document directly into workspace."""
-    from fastapi import UploadFile, File
-    from backend.app.documents.service import DocumentService
-    # Forward to document service
+    await resolve_workspace_for_user(session, workspace_id, current_user)
     return {"message": "Use /api/v1/documents for multipart upload"}
 
 
@@ -845,15 +840,13 @@ class WorkspaceRAGQueryRequest(BaseModel):
 async def search_workspace_rag(
     workspace_id: str,
     payload: WorkspaceRAGQueryRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
     """Semantic vector search inside workspace corpus using pgvector."""
     from backend.app.services.retrieval import RetrievalService
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-    except ValueError:
-        ws_res = await session.execute(select(Workspace.id).where(Workspace.slug == workspace_id))
-        ws_uuid = ws_res.scalar_one_or_none()
+    ws = await resolve_workspace_for_user(session, workspace_id, current_user)
+    ws_uuid = ws.id
 
     res = await RetrievalService.retrieve_pgvector(
         db=session,

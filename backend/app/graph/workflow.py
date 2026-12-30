@@ -154,6 +154,8 @@ async def run_workflow(
     run_id: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
     approval_required: bool = True,
+    workspace_id: Optional[uuid.UUID] = None,
+    user_id: Optional[uuid.UUID] = None,
 ) -> WorkflowState:
     """Execute the multi-agent workflow for a given user query with database persistence.
 
@@ -171,6 +173,12 @@ async def run_workflow(
     logger.info(format_log_msg(f"Request received: '{query[:80]}...'", req_id))
     logger.info(format_log_msg("Workflow started", req_id))
 
+    run_meta = dict(metadata or {})
+    if workspace_id is not None:
+        run_meta["workspace_id"] = str(workspace_id)
+    if user_id is not None:
+        run_meta["user_id"] = str(user_id)
+
     # Persist workflow run record in PostgreSQL
     active_run_id = run_id
     if not active_run_id:
@@ -180,7 +188,9 @@ async def run_workflow(
                     session=session,
                     request_id=req_id,
                     user_query=query,
-                    metadata=metadata,
+                    metadata=run_meta,
+                    workspace_id=workspace_id,
+                    user_id=user_id,
                 )
                 active_run_id = str(run_record.id)
                 await start_workflow_run(session=session, run_id=active_run_id)
@@ -191,7 +201,7 @@ async def run_workflow(
         query=query,
         request_id=req_id,
         run_id=active_run_id,
-        metadata=metadata,
+        metadata=run_meta,
     )
     initial_state["approval_required"] = approval_required
 
@@ -623,6 +633,8 @@ async def run_custom_workflow(
     workflow_name: Optional[str] = None,
     request_id: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
+    workspace_id: Optional[uuid.UUID] = None,
+    user_id: Optional[uuid.UUID] = None,
 ) -> WorkflowState:
     """Execute a custom configured multi-agent workflow pipeline with PostgreSQL persistence.
 
@@ -656,6 +668,10 @@ async def run_custom_workflow(
             "is_custom_pipeline": True,
         }
     )
+    if workspace_id is not None:
+        run_meta["workspace_id"] = str(workspace_id)
+    if user_id is not None:
+        run_meta["user_id"] = str(user_id)
 
     active_run_id = None
     try:
@@ -665,6 +681,8 @@ async def run_custom_workflow(
                 request_id=req_id,
                 user_query=query,
                 metadata=run_meta,
+                workspace_id=workspace_id,
+                user_id=user_id,
             )
             active_run_id = str(run_record.id)
             await start_workflow_run(session=session, run_id=active_run_id)

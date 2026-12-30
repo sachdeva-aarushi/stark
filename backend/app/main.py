@@ -16,6 +16,7 @@ from starlette.staticfiles import StaticFiles
 
 from backend.app.api.routes.analytics import router as analytics_router
 from backend.app.api.routes.approvals import router as approvals_router
+from backend.app.api.routes.auth import router as auth_router
 from backend.app.api.routes.documents import router as documents_router
 from backend.app.api.routes.evaluation import router as evaluation_router
 from backend.app.api.routes.health import router as health_router, get_readiness
@@ -23,6 +24,7 @@ from backend.app.api.routes.workflow import router as workflow_router
 from backend.app.api.routes.workspaces import router as workspaces_router
 from backend.app.core.config import get_settings
 from backend.app.core.logging import format_log_msg, get_logger, setup_logging
+from backend.app.core.security import get_client_ip, rate_limiter
 from backend.app.graph.checkpointer import close_checkpointer, init_checkpointer
 from backend.app.services.database import check_database_connection, close_database_connection
 
@@ -82,18 +84,42 @@ def create_app() -> FastAPI:
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-    # 1. Request correlation middleware & unhandled error barrier
+    # 1. Request correlation middleware, rate limiting, security headers & error barrier
     @app.middleware("http")
     async def request_correlation_middleware(request: Request, call_next):
         raw_id = request.headers.get("X-Request-ID")
         # Support UUID strings or generate standard uuid hex
         request_id = raw_id.strip() if raw_id and raw_id.strip() else uuid.uuid4().hex
         request.state.request_id = request_id
+
+        # Rate limiting (skip health/liveness probes)
+        path = request.url.path
+        if not path.endswith(("/health", "/health/live", "/health/ready", "/live", "/ready")):
+            client_ip = get_client_ip(request)
+            limit = settings.AUTH_RATE_LIMIT_PER_MINUTE if "/auth/" in path else settings.RATE_LIMIT_REQUESTS_PER_MINUTE
+            bucket_key = f"{client_ip}:{'auth' if '/auth/' in path else 'api'}"
+            retry_after = rate_limiter.check(bucket_key, limit=limit, window_seconds=60)
+            if retry_after is not None:
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content={"detail": "Rate limit exceeded. Please try again shortly.", "request_id": request_id},
+                    headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
+                )
+
         try:
             response = await call_next(request)
         except Exception as exc:
             response = await global_exception_handler(request, exc)
+
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if settings.APP_ENV == "production":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if path.startswith("/api/v1/") and not path.endswith(("/health", "/health/live", "/health/ready")):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     # 2. Global unhandled exception handler
@@ -133,6 +159,7 @@ def create_app() -> FastAPI:
     # 4. Mount API v1 Routers
     api_v1_prefix = "/api/v1"
     app.include_router(health_router, prefix=api_v1_prefix)
+    app.include_router(auth_router, prefix=api_v1_prefix)
     app.include_router(workflow_router, prefix=api_v1_prefix)
     app.include_router(documents_router, prefix=api_v1_prefix)
     app.include_router(analytics_router, prefix=api_v1_prefix)

@@ -40,16 +40,31 @@ mcp_server.tool(
 )(query_postgres_tool)
 
 
-async def invoke_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> ToolResult:
+async def invoke_mcp_tool(
+    tool_name: str,
+    arguments: Dict[str, Any],
+    allowed_tools: Optional[List[str]] = None,
+) -> ToolResult:
     """Invoke an approved MCP tool by name with arguments.
     
     Guarantees:
     - Only registered tools can be executed.
+    - Optional per-agent/workflow allowlist is enforced before execution.
     - Parameter validation against tool schema.
     - Captures timing and returns structured ToolResult.
     """
     start_time = time.perf_counter()
     clean_name = tool_name.strip()
+
+    if allowed_tools is not None and clean_name not in allowed_tools:
+        logger.warning(f"Blocked unauthorized MCP tool invocation attempt: '{clean_name}'")
+        return ToolResult(
+            tool_name=clean_name,
+            success=False,
+            result={},
+            error=f"Tool '{clean_name}' is not permitted by the active agent/workflow policy.",
+            duration_ms=0.0,
+        )
 
     try:
         call_res = await mcp_server.call_tool(clean_name, arguments)

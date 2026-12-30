@@ -21,6 +21,17 @@ class EvaluationRun(Base):
         default=uuid.uuid4,
     )
     dataset_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    workspace_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        ForeignKey("workspaces.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        nullable=True,
+        index=True,
+    )
     dataset_version: Mapped[str] = mapped_column(String(32), nullable=False)
     dataset_checksum: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     mode: Mapped[str] = mapped_column(String(32), nullable=False, default="metric_only")

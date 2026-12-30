@@ -100,6 +100,10 @@ class WorkflowRequest(BaseModel):
         description="The user business or technical query to process.",
         examples=["Compare the advantages and disadvantages of PostgreSQL and MongoDB for a startup SaaS application."],
     )
+    workspace_id: Optional[str] = Field(
+        default=None,
+        description="Optional workspace UUID to scope workflow execution and RAG retrieval.",
+    )
 
 
 class WorkflowAPIResponse(BaseModel):
