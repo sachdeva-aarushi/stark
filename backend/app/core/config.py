@@ -76,7 +76,13 @@ class Settings(BaseSettings):
     PUBLIC_URL: Optional[str] = Field(default=None, description="Supabase API URL")
     PUBLISHABLE_KEY: Optional[str] = Field(default=None, description="Supabase Publishable/Anon API Key")
     SECRET_KEY: Optional[str] = Field(default=None, description="Supabase Service Role/Secret API Key")
+    SUPABASE_JWT_SECRET: Optional[str] = Field(default=None, description="Supabase JWT secret for HS256 verification")
+    SUPABASE_JWKS_URL: Optional[str] = Field(default=None, description="Optional override for Supabase JWKS endpoint")
     CONNECTION_STRING: Optional[str] = Field(default=None, description="Direct PostgreSQL connection string")
+
+    # Security & Rate Limiting Settings
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = Field(default=120, ge=10, le=5000, description="API rate limit per client IP per minute")
+    AUTH_RATE_LIMIT_PER_MINUTE: int = Field(default=30, ge=5, le=1000, description="Auth-sensitive endpoint rate limit per client IP per minute")
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -17,6 +17,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.logging import get_logger
+from backend.app.core.security import get_current_user
 from backend.app.db.models.evaluation import EvaluationRun
 from backend.app.db.session import get_db
 from backend.app.evaluation.dataset import DatasetValidationError
@@ -34,7 +35,11 @@ from backend.app.evaluation.service import EvaluationService
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/evaluations", tags=["Evaluations"])
+router = APIRouter(
+    prefix="/evaluations",
+    tags=["Evaluations"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def _to_run_response(run: EvaluationRun) -> EvaluationRunResponse:

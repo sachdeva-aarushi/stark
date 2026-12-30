@@ -56,16 +56,37 @@ async def document_retrieval_agent(state: WorkflowState) -> Dict[str, Any]:
         if plan_goal and plan_goal != user_query and len(plan_goal) < 200:
             search_query = f"{user_query} {plan_goal}"
 
-        # Execute semantic retrieval (pgvector with automatic fallback)
+        # Resolve workspace scoping from workflow metadata
+        meta = state.get("metadata") or {}
+        ws_uuid: uuid.UUID | None = None
+        if meta.get("workspace_id"):
+            try:
+                ws_uuid = uuid.UUID(str(meta["workspace_id"]))
+            except (ValueError, TypeError):
+                ws_uuid = None
+
+        # Execute semantic retrieval (strictly workspace-scoped when workspace_id is present)
         try:
             async with get_db_context() as db:
-                retrieval_result = await RetrievalService.retrieve_pgvector(db, search_query)
+                retrieval_result = await RetrievalService.retrieve_pgvector(
+                    db, search_query, workspace_id=ws_uuid
+                )
         except Exception as err:
-            logger.warning(f"pgvector retrieval failed, falling back to FAISS: {err}")
-            retrieval_result = RetrievalService.retrieve(search_query)
+            if ws_uuid is not None:
+                logger.warning(f"Workspace-scoped pgvector retrieval failed (skipping unscoped FAISS fallback): {err}")
+                from backend.app.documents.schemas import RetrievalResult
+                retrieval_result = RetrievalResult(query=search_query, results=[])
+            else:
+                logger.warning(f"pgvector retrieval failed, falling back to FAISS: {err}")
+                retrieval_result = RetrievalService.retrieve(search_query)
 
         duration_ms = int((time.perf_counter() - start_time) * 1000)
-        retrieved_dicts = [chunk.model_dump() for chunk in retrieval_result.results]
+        retrieved_dicts = []
+        for chunk in retrieval_result.results:
+            d = chunk.model_dump()
+            # Frame retrieved content as untrusted external document data
+            d["untrusted_input"] = True
+            retrieved_dicts.append(d)
 
         output_data = {
             "query_used": search_query,

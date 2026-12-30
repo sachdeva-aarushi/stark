@@ -1,10 +1,11 @@
 """API endpoints for analytical datasets and schema inspection."""
 
 from typing import List
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 
 from backend.app.analysis.schemas import DatasetSchemaInfo
 from backend.app.analysis.service import DataAnalysisService
+from backend.app.core.security import AuthenticatedUser, get_current_user
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -16,6 +17,8 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
     summary="List approved analytical datasets",
     description="Returns metadata, schema descriptors, available columns, and row counts for approved analytical datasets.",
 )
-async def list_datasets_endpoint() -> List[DatasetSchemaInfo]:
+async def list_datasets_endpoint(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> List[DatasetSchemaInfo]:
     """Retrieve all approved datasets and their schema metadata."""
     return DataAnalysisService.list_datasets()

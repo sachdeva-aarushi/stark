@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
-from sqlalchemy import BigInteger, DateTime, Float, Index, String, Text, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Index, String, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,13 +20,24 @@ class WorkflowRun(Base):
     __tablename__ = "workflow_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        PG_UUID(as_uuid=True).with_variant(Uuid(as_uuid=True), "sqlite"),
         primary_key=True,
         default=uuid.uuid4,
     )
     request_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True).with_variant(String(36), "sqlite"),
+        PG_UUID(as_uuid=True).with_variant(Uuid(as_uuid=True), "sqlite"),
         nullable=False,
+        index=True,
+    )
+    workspace_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True).with_variant(Uuid(as_uuid=True), "sqlite"),
+        ForeignKey("workspaces.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PG_UUID(as_uuid=True).with_variant(Uuid(as_uuid=True), "sqlite"),
+        nullable=True,
         index=True,
     )
     user_query: Mapped[str] = mapped_column(Text, nullable=False)

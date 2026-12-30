@@ -165,7 +165,41 @@ export interface PendingApprovalsResponse {
   total: number;
 }
 
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+
+async function getAuthToken(): Promise<string | null> {
+  if (typeof window === "undefined" || !isSupabaseConfigured()) return null;
+  try {
+    const supabase = getSupabaseClient();
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const token = await getAuthToken();
+  const headers = new Headers(init.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await authFetch(input, { ...init, headers });
+  if (res.status === 401 && typeof window !== "undefined" && isSupabaseConfigured()) {
+    try {
+      const supabase = getSupabaseClient();
+      await supabase.auth.signOut();
+    } catch {
+      // Ignore signOut errors during 401 cleanup
+    }
+    if (!window.location.pathname.startsWith("/login")) {
+      window.location.replace("/login");
+    }
+  }
+  return res;
+}
 
 const DEFAULT_WORKSPACE: WorkspaceInfo = {
   id: "69b87246-a2bb-4c67-bfc1-2167595be2db",
@@ -608,7 +642,7 @@ export async function getWorkspaceInfo(): Promise<WorkspaceInfo> {
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -649,7 +683,7 @@ export async function getWorkspaceAgents(workspaceId = "stark-demo"): Promise<Ag
   ];
   for (const url of urls) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -676,7 +710,7 @@ export async function getWorkspaceWorkflows(workspaceId = "stark-demo"): Promise
   ];
   for (const url of urls) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -704,7 +738,7 @@ export async function getSystemHealth(): Promise<{
   const urls = [`${API_BASE}/health`, `/api/v1/health`];
   for (const url of urls) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -810,7 +844,7 @@ export async function getDocuments(workspaceId?: string): Promise<DocumentRecord
 
   for (const url of urls) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -852,7 +886,7 @@ export async function uploadDocument(file: File, workspaceId?: string): Promise<
 
   for (const url of urls) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method: "POST",
         body: formData,
       });
@@ -896,7 +930,7 @@ export async function uploadDocument(file: File, workspaceId?: string): Promise<
 
 export async function deleteDocument(documentId: string): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/documents/${documentId}`, {
+    const res = await authFetch(`${API_BASE}/documents/${documentId}`, {
       method: "DELETE",
     });
     if (res.ok) {
@@ -920,7 +954,7 @@ export async function searchDocuments(query: string, topK = 3, workspaceId?: str
 
   for (const { url, body } of searchEndpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(body),
@@ -987,7 +1021,7 @@ export async function createAgent(workspaceId: string, data: {
   model_config?: Record<string, any>;
   tools?: string[];
 }): Promise<AgentSummary> {
-  const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/agents`, {
+  const res = await authFetch(`${API_BASE}/workspaces/${workspaceId}/agents`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -1004,7 +1038,7 @@ export async function updateAgent(agentId: string, data: Partial<{
   model_config: Record<string, any>;
   tools: string[];
 }>): Promise<AgentSummary> {
-  const res = await fetch(`${API_BASE}/workspaces/stark-demo/agents/${agentId}`, {
+  const res = await authFetch(`${API_BASE}/workspaces/stark-demo/agents/${agentId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -1014,7 +1048,7 @@ export async function updateAgent(agentId: string, data: Partial<{
 }
 
 export async function deleteAgent(agentId: string): Promise<boolean> {
-  const res = await fetch(`${API_BASE}/workspaces/stark-demo/agents/${agentId}`, {
+  const res = await authFetch(`${API_BASE}/workspaces/stark-demo/agents/${agentId}`, {
     method: "DELETE",
   });
   return res.ok;
@@ -1029,7 +1063,7 @@ export async function createWorkflow(workspaceId: string, data: {
   agent_sequence: string[];
   approval_required?: boolean;
 }): Promise<WorkflowSummary> {
-  const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/workflows`, {
+  const res = await authFetch(`${API_BASE}/workspaces/${workspaceId}/workflows`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -1046,7 +1080,7 @@ export async function updateWorkflow(workflowId: string, data: Partial<{
   agent_sequence: string[];
   approval_required: boolean;
 }>): Promise<WorkflowSummary> {
-  const res = await fetch(`${API_BASE}/workspaces/stark-demo/workflows/${workflowId}`, {
+  const res = await authFetch(`${API_BASE}/workspaces/stark-demo/workflows/${workflowId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -1056,7 +1090,7 @@ export async function updateWorkflow(workflowId: string, data: Partial<{
 }
 
 export async function deleteWorkflow(workflowId: string): Promise<boolean> {
-  const res = await fetch(`${API_BASE}/workspaces/stark-demo/workflows/${workflowId}`, {
+  const res = await authFetch(`${API_BASE}/workspaces/stark-demo/workflows/${workflowId}`, {
     method: "DELETE",
   });
   return res.ok;
@@ -1081,7 +1115,7 @@ export async function executeWorkflow(workflowId: string, query: string): Promis
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query }),
@@ -1170,7 +1204,7 @@ export async function getWorkflowStats(): Promise<WorkflowStats> {
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -1242,7 +1276,7 @@ export async function getWorkflowRuns(
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -1319,7 +1353,7 @@ export async function getWorkflowRunDetail(runId: string): Promise<WorkflowRunDe
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -1373,7 +1407,7 @@ export async function getPendingApprovals(page = 1, pageSize = 20): Promise<Pend
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
@@ -1436,7 +1470,7 @@ export async function submitApprovalDecision(
 
   for (const url of endpoints) {
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload),

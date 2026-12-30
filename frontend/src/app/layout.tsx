@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 
 export const metadata: Metadata = {
   title: "STARK — AI Workflow Orchestration Platform",
@@ -36,7 +37,7 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-white text-slate antialiased selection:bg-slate-deep selection:text-white font-sans">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

@@ -1,139 +1,141 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { setStoredUser, useAuth } from "@/lib/auth";
-import { StarkLogo } from "@/components/common/StarkLogo";
+import { AuthShell, PasswordInput } from "@/components/auth/AuthShell";
+import { useAuth } from "@/lib/auth";
 
 export default function LoginPage() {
   const router = useRouter();
-  useAuth(false); // If already logged in, redirects to /dashboard
+  const { signIn, isConfigured } = useAuth(false);
 
-  const [email, setEmail] = useState("demo@stark.ai");
-  const [password, setPassword] = useState("stark-demo-2026");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!email.trim() || !password.trim()) {
-      setError("Please provide an email and password.");
+    if (!email.trim() || !password) {
+      setError("Please enter both your email address and password.");
+      return;
+    }
+
+    if (!isConfigured) {
+      setError(
+        "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
+      );
       return;
     }
 
     setIsSubmitting(true);
-
-    // Mock authentication: bypasses Supabase Auth, grants session immediately
-    setTimeout(() => {
-      setStoredUser({
-        email: email.trim(),
-        name: "Enterprise Operator",
-        role: "Workflow Administrator",
-        workspace: "STARK Demo Workspace",
-        token: "mock-jwt-token-stark-2026",
-      });
+    try {
+      const result = await signIn(email, password, rememberMe);
+      if (result.error) {
+        setError(result.error);
+        setIsSubmitting(false);
+        return;
+      }
       router.replace("/dashboard");
-    }, 250);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sign in.");
+      setIsSubmitting(false);
+    }
   };
 
   return (
-    <div className="min-h-screen w-full bg-white flex flex-col justify-between py-12 px-6 font-serif">
-      {/* Top Header */}
-      <div className="w-full max-w-5xl mx-auto flex justify-between items-center text-xs tracking-wider uppercase text-zinc-500">
-        <div className="flex items-center gap-2.5">
-          <StarkLogo size={24} className="w-6 h-6" />
-          <span className="font-semibold text-zinc-900 tracking-widest">STARK</span>
+    <AuthShell>
+      <div className="mb-7">
+        <div className="text-xs font-semibold tracking-[0.2em] uppercase text-[#E97932] mb-2">
+          STARK
         </div>
-        <span>Enterprise AI Orchestration</span>
+        <h1 className="text-2xl font-semibold tracking-tight text-[#252321]">
+          Welcome back
+        </h1>
+        <p className="mt-1.5 text-sm text-[#77736F]">
+          Sign in to access your workspaces, agents, and workflow executions.
+        </p>
       </div>
 
-      {/* Main Login Card */}
-      <div className="w-full max-w-md mx-auto my-auto">
-        <div className="bg-white border border-[#E5E7EB] rounded-lg p-8 shadow-sm">
-          {/* Header */}
-          <div className="mb-6">
-            <h1 className="text-2xl font-normal text-zinc-900 tracking-tight">
-              Sign In
-            </h1>
-            <p className="mt-1 text-sm text-zinc-500">
-              Enter your credentials to access the STARK demo workspace.
-            </p>
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {error && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-[#C0392B]/8 border border-[#C0392B]/25 text-xs text-[#C0392B] leading-relaxed"
+          >
+            {error}
           </div>
+        )}
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && (
-              <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded">
-                {error}
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-xs uppercase tracking-wider text-zinc-600 mb-1"
-              >
-                Work Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@enterprise.com"
-                className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white text-zinc-900 focus:outline-none focus:border-zinc-800 transition-colors"
-                autoComplete="email"
-                required
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-xs uppercase tracking-wider text-zinc-600 mb-1"
-              >
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white text-zinc-900 focus:outline-none focus:border-zinc-800 transition-colors"
-                autoComplete="current-password"
-                required
-              />
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-2.5 px-4 bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium rounded transition-colors disabled:opacity-50"
-              >
-                {isSubmitting ? "Authenticating..." : "Enter Demo Dashboard"}
-              </button>
-            </div>
-          </form>
-
-          {/* Demo helper */}
-          <div className="mt-6 pt-5 border-t border-[#E5E7EB] text-xs text-zinc-500 space-y-1">
-            <div className="text-zinc-700 font-medium">Demo Mode Active</div>
-            <p>
-              Pre-filled with default operator credentials. Real authentication and Supabase Auth are intentionally omitted in this demonstration build.
-            </p>
-          </div>
+        <div>
+          <label
+            htmlFor="login-email"
+            className="block text-xs font-medium text-[#252321] mb-1.5"
+          >
+            Email
+          </label>
+          <input
+            id="login-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@company.com"
+            autoComplete="email"
+            required
+            className="w-full px-3.5 py-2.5 text-sm bg-[#FFFFFF] border border-[#E5E1DA] rounded-xl text-[#252321] placeholder-[#99938D] focus:outline-none focus:border-[#E97932] focus:ring-2 focus:ring-[#E97932]/15 transition-colors"
+          />
         </div>
-      </div>
 
-      {/* Footer */}
-      <div className="w-full max-w-5xl mx-auto flex justify-between items-center text-xs text-zinc-400">
-        <span>STARK AI Workflow Platform &copy; 2026</span>
-        <span>Version 0.1.0-mvp</span>
+        <PasswordInput
+          id="login-password"
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          placeholder="Enter your password"
+          autoComplete="current-password"
+        />
+
+        <div className="flex items-center justify-between pt-1">
+          <label className="inline-flex items-center gap-2 text-xs text-[#77736F] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="w-3.5 h-3.5 rounded border-[#E5E1DA] text-[#272522] focus:ring-[#E97932]"
+            />
+            <span>Remember me</span>
+          </label>
+
+          <Link
+            href="/forgot-password"
+            className="text-xs font-medium text-[#252321] hover:text-[#E97932] transition-colors"
+          >
+            Forgot password?
+          </Link>
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full mt-2 py-2.5 px-4 bg-[#272522] hover:bg-[#3A3733] text-[#FFFFFF] text-sm font-medium rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+        >
+          {isSubmitting ? "Signing in..." : "Sign In"}
+        </button>
+      </form>
+
+      <div className="mt-6 pt-5 border-t border-[#E5E1DA] text-center text-xs text-[#77736F]">
+        New to STARK?{" "}
+        <Link
+          href="/signup"
+          className="font-semibold text-[#252321] hover:text-[#E97932] transition-colors"
+        >
+          Create Account
+        </Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }
